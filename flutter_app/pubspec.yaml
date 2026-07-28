@@ -1,0 +1,45 @@
+name: ai_bot
+description: "AI 儿童学习伴侣 - 语音对话 + 英语启蒙"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.2.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 状态管理
+  provider: ^6.1.0
+
+  # 网络请求
+  http: ^1.2.0
+  web_socket_channel: ^2.4.0
+
+  # 音频
+  record: ^5.0.0
+  audioplayers: ^6.0.0
+
+  # 动画 - Lottie 格式
+  lottie: ^3.0.0
+
+  # 基础工具
+  path_provider: ^2.1.0
+  permission_handler: ^11.3.0
+  intl: ^0.19.0
+  shared_preferences: ^2.2.0
+  uuid: ^4.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/animations/
+    - assets/images/
+    - assets/sounds/

@@ -1,0 +1,85 @@
+spring:
+  application:
+    name: ai-bot
+
+  # ─── 禁用 Docker Compose 自动启动（本地开发用） ───
+  docker:
+    compose:
+      enabled: false
+
+  # ─── Spring AI 配置 ───
+  ai:
+    # Ollama 本地模型
+    ollama:
+      base-url: ${OLLAMA_URL:http://localhost:11434}
+      chat:
+        options:
+          model: ${LLM_OLLAMA_MODEL:qwen2.5:1.5b}
+          temperature: 0.7
+          num_thread: 16
+
+    # DeepSeek 云端模型（主模型）
+    deepseek:
+      api-key: ${DEEPSEEK_API_KEY:}
+      chat:
+        options:
+          model: ${LLM_DEEPSEEK_MODEL:deepseek-chat}
+          temperature: 0.7
+
+    # 向量库
+    vectorstore:
+      redis:
+        uri: redis://${REDIS_HOST:localhost}:${REDIS_PORT:6379}
+
+  # ─── Web 配置 ───
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+# ─── 服务端口 ───
+server:
+  port: ${PORT:8080}
+
+# ─── 语音服务配置 ───
+voice:
+  asr-url: ${ASR_URL:http://localhost:8001}
+  tts-url: ${TTS_URL:http://localhost:8002}
+  default-voice: ${TTS_VOICE:zh-CN-XiaoxiaoNeural}
+  default-speed: 1.0
+
+# ─── LLM 路由配置 ───
+llm:
+  deepseek-api-key: ${DEEPSEEK_API_KEY:}
+  deepseek-model: deepseek-v4-flash
+  deepseek-url: https://api.deepseek.com
+  ollama-url: ${OLLAMA_URL:http://localhost:11434}
+  ollama-model: ${LLM_OLLAMA_MODEL:qwen2.5:1.5b}
+  timeout-ms: 30000
+  strategy: deepseek_first
+
+# ─── RAG 知识库配置 ───
+rag:
+  top-k: 3
+  min-score: 0.45
+  enabled: true
+  seed-on-startup: true
+
+# ─── 日志配置 ───
+logging:
+  level:
+    com.bot.aibot: DEBUG
+    org.springframework.ai: INFO
+
+  # 日志文件输出（方便排查问题）
+  file:
+    path: ./logs
+    name: ./logs/ai-bot.log
+
+  # 日志轮转策略
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
+      total-size-cap: 50MB
+      file-name-pattern: ./logs/ai-bot-%d{yyyy-MM-dd}-%i.log

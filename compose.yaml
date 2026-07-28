@@ -1,0 +1,118 @@
+version: '3.8'
+
+services:
+  # ─── 核心服务 ───
+  backend:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=dev
+      - REDIS_HOST=redis
+      - OLLAMA_URL=http://ollama:11434
+      - ASR_URL=http://whisper-server:8000
+      - TTS_URL=http://piper-server:8000
+      - LLM_STRATEGY=ollama_only
+      - LLM_OLLAMA_MODEL=qwen2.5:7b
+    depends_on:
+      redis:
+        condition: service_started
+      ollama:
+        condition: service_started
+      whisper-server:
+        condition: service_started
+      piper-server:
+        condition: service_started
+    restart: unless-stopped
+    develop:
+      watch:
+        - path: ./target/ai-bot-0.0.1-SNAPSHOT.jar
+          action: rebuild
+
+  redis:
+    image: redis/redis-stack:latest
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── AI 服务 ───
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+    entrypoint: >
+      sh -c "
+      ollama serve &
+      sleep 5 &&
+      ollama pull qwen2.5:7b &&
+      wait
+      "
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  # ─── 语音服务 ───
+  whisper-server:
+    build: ./voice-models/whisper-server
+    ports:
+      - "8001:8000"
+    environment:
+      - WHISPER_MODEL=tiny
+      - WHISPER_DEVICE=cpu
+      - WHISPER_COMPUTE_TYPE=int8
+      - WHISPER_CPU_THREADS=4
+    volumes:
+      - whisper-models:/root/.cache/whisper
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  piper-server:
+    build: ./voice-models/piper-server
+    ports:
+      - "8002:8000"
+    environment:
+      - PIPER_VOICES_DIR=/app/voices
+      - PIPER_DEFAULT_VOICE=zh_CN-xiaoxiao
+    volumes:
+      - piper-voices:/app/voices
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # ─── 自动升级 (可选) ───
+  watchtower:
+    image: containrrr/watchtower:latest
+    profiles:
+      - production
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --interval 3600 --cleanup
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  ollama-models:
+  whisper-models:
+  piper-voices:
