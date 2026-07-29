@@ -2,6 +2,10 @@ spring:
   application:
     name: ai-bot
 
+  # ─── 自动加载 .env 文件（手动启动时生效） ───
+  config:
+    import: optional:file:.env[.properties]
+
   # ─── 禁用 Docker Compose 自动启动（本地开发用） ───
   docker:
     compose:
@@ -23,13 +27,8 @@ spring:
       api-key: ${DEEPSEEK_API_KEY:}
       chat:
         options:
-          model: ${LLM_DEEPSEEK_MODEL:deepseek-chat}
+          model: ${LLM_DEEPSEEK_MODEL:deepseek-v4-flash}
           temperature: 0.7
-
-    # 向量库
-    vectorstore:
-      redis:
-        uri: redis://${REDIS_HOST:localhost}:${REDIS_PORT:6379}
 
   # ─── Web 配置 ───
   servlet:
@@ -64,6 +63,16 @@ rag:
   min-score: 0.45
   enabled: true
   seed-on-startup: true
+  # 向量存储: memory（默认，重启重置） / redis（持久化，需安装 Redis Stack）
+  vector-store: ${RAG_VECTOR_STORE:memory}
+
+  # Redis 向量库连接（仅 vector-store=redis 时使用）
+  redis:
+    uri: ${REDIS_URL:redis://localhost:6379}
+    # 以下项单独指定时优先于 URI 中提取的值
+    username: ${REDIS_USERNAME:}
+    password: ${REDIS_PASSWORD:}
+    db: ${REDIS_DB:0}
 
 # ─── 日志配置 ───
 logging:

@@ -18,8 +18,11 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class ConversationContext {
 
-    /** 每个会话保留的最大消息数 */
-    private static final int MAX_HISTORY = 10;
+    /** 每个会话保留的最大 token 数（近似：1中文≈2token，1英文≈1token） */
+    private static final int MAX_HISTORY_TOKENS = 2000;
+
+    /** 最近 N 条消息始终保留（不被摘要） */
+    private static final int KEEP_RECENT = 4;
 
     /** 主动引导超时（秒）— 孩子 30 秒不说话，AI 主动开口 */
     public static final int PROACTIVE_TIMEOUT_SECONDS = 30;
@@ -57,11 +60,8 @@ public class ConversationContext {
                 .timestamp(LocalDateTime.now())
                 .build());
 
-        // 裁剪到最近 N 条
-        if (history.size() > MAX_HISTORY) {
-            history = new ArrayList<>(history.subList(history.size() - MAX_HISTORY, history.size()));
-            sessions.put(sessionId, history);
-        }
+        // 智能裁剪：保留最近 KEEP_RECENT 条 + 不超过 MAX_HISTORY_TOKENS
+        history = trimToTokens(history, sessionId);
 
         // 用户回来了，重置主动引导计数
         proactiveRounds.put(sessionId, 0);
@@ -83,6 +83,46 @@ public class ConversationContext {
                     .build());
         }
         lastActiveTimes.put(sessionId, LocalDateTime.now());
+    }
+
+    /**
+     * 基于 token 数的智能裁剪
+     * <p>
+     * 参考 HiKid/pi-agent-core 策略：保留最近 KEEP_RECENT 条完整消息，
+     * 然后从更早的消息开始丢弃，直到总 token 数不超过 MAX_HISTORY_TOKENS。
+     */
+    private List<ChatMessage> trimToTokens(List<ChatMessage> messages, String sessionId) {
+        if (messages.size() <= KEEP_RECENT + 1) return messages;
+
+        // 从后往前计算 token 总和
+        int totalTokens = 0;
+        int trimIndex = 0;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            totalTokens += estimateTokens(messages.get(i).getContent());
+            if (i < messages.size() - KEEP_RECENT && totalTokens > MAX_HISTORY_TOKENS) {
+                trimIndex = i + 1;  // 保留 index 之后的消息
+                break;
+            }
+        }
+
+        if (trimIndex > 0 && trimIndex < messages.size()) {
+            var trimmed = new ArrayList<>(messages.subList(trimIndex, messages.size()));
+            log.debug("Trimmed session {} from {} to {} msgs ({} tokens)",
+                    sessionId, messages.size(), trimmed.size(), totalTokens);
+            return trimmed;
+        }
+        return messages;
+    }
+
+    /** 估算文本的 token 数（中文≈2, 英文/数字≈1） */
+    private int estimateTokens(String text) {
+        if (text == null) return 0;
+        int tokens = 0;
+        for (char c : text.toCharArray()) {
+            tokens += (c > 0x4e00 && c < 0x9fff) ? 2 : 1; // CJK 区域
+        }
+        // 粗略估算：每 4 字符 = 1 token
+        return Math.max(1, tokens / 4);
     }
 
     /**

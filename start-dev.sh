@@ -1,22 +1,26 @@
 #!/bin/bash
 # AI-Bot 本地开发一键启动脚本
 # 用法: bash start-dev.sh
+#
+# 自动加载 .env 文件中的所有环境变量
+set -a
+source "$(dirname "$0")/.env" 2>/dev/null
+set +a
 
 echo "=========================================="
 echo "  AI-Bot 开发环境启动"
 echo "=========================================="
 
-# 检查 Ollama 是否运行
-if curl -s http://localhost:11434/api/tags > /dev/null 2>&1; then
-    echo "[OK] Ollama 已运行"
-else
-    echo "[..] 启动 Ollama (16线程)..."
-    export PATH="$PATH:/c/Users/10081833/AppData/Local/Programs/Ollama"
-    export OLLAMA_NUM_THREADS=16
-    ollama serve > /tmp/ollama.log 2>&1 &
-    sleep 3
-    echo "[OK] Ollama 已启动"
-fi
+# 杀掉可能抢占端口的托盘程序，确保干净启动
+taskkill //F //IM "ollama app.exe" 2>/dev/null
+taskkill //F //IM "ollama.exe" 2>/dev/null
+sleep 1
+echo "[..] 启动 Ollama (16线程)..."
+export PATH="$PATH:/c/Users/10081833/AppData/Local/Programs/Ollama"
+export OLLAMA_NUM_THREADS=16
+ollama serve > /tmp/ollama.log 2>&1 &
+sleep 5
+echo "[OK] Ollama 已启动"
 
 # 启动 Whisper ASR
 echo "[..] 启动 Whisper ASR..."

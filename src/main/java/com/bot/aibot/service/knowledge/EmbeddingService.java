@@ -23,8 +23,11 @@ public class EmbeddingService {
     private final LlmConfig llmConfig;
     private final RestTemplate restTemplate;
 
-    /** qwen2.5:7b 嵌入维度 */
-    public static final int EMBEDDING_DIMENSION = 3584;
+    /** nomic-embed-text 嵌入维度 */
+    public static final int EMBEDDING_DIMENSION = 768;
+
+    /** 专用嵌入模型（轻量，274MB，专门做向量化） */
+    private static final String EMBED_MODEL = "nomic-embed-text:latest";
 
     /**
      * 对单条文本生成嵌入向量
@@ -32,7 +35,7 @@ public class EmbeddingService {
     @SuppressWarnings("unchecked")
     public float[] embed(String text) {
         String url = llmConfig.getOllamaUrl() + "/api/embed";
-        var body = Map.of("model", llmConfig.getOllamaModel(), "input", text);
+        var body = Map.of("model", EMBED_MODEL, "input", text);
 
         var headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -66,7 +69,7 @@ public class EmbeddingService {
     @SuppressWarnings("unchecked")
     public List<float[]> embedBatch(List<String> texts) {
         String url = llmConfig.getOllamaUrl() + "/api/embed";
-        var body = Map.of("model", llmConfig.getOllamaModel(), "input", texts);
+        var body = Map.of("model", EMBED_MODEL, "input", texts);
 
         var headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);

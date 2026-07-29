@@ -55,10 +55,15 @@ public class ChatService {
         return interruptedSessions.getOrDefault(sessionId, false);
     }
 
-    // 名字提取：只匹配纯中文汉字，不要标点（避免"杨云波，"）
+    // 名字提取
     private static final Pattern NAME_PATTERN = Pattern.compile(
             "(?:我叫|我是|我的名字是|名字是|可以叫我|叫我)([\\u4e00-\\u9fff]{1,6})"
     );
+    // 关系检测：我是哥哥/姐姐/弟弟/妹妹 → 切换说话人
+    private static final Pattern RELATION_PATTERN = Pattern.compile(
+            "(?:我是|我来|换)(哥哥|姐姐|弟弟|妹妹|爸爸|妈妈)");
+    // 当前说话人跟踪：sessionId → (childId, name)
+    private final Map<String, String[]> activeSpeaker = new ConcurrentHashMap<>();
 
     /**
      * 处理文本对话请求
@@ -68,6 +73,29 @@ public class ChatService {
         String text = request.getText();
         String ageGroup = resolveAgeGroup(request);
         String childName = request.getChildName();
+        String childId = request.getChildId();  // 提前声明
+
+        // ─── 0.5 多人识别：检测"我是哥哥""换妹妹"等切换语句 ───
+        var relation = RELATION_PATTERN.matcher(text);
+        if (relation.find()) {
+            String role = relation.group(1);
+            log.info("Speaker switch detected: role={}", role);
+            // 生成新的 childId 给这个角色
+            String newChildId = "child_" + role + "_" + sessionId.hashCode();
+            childProfileStore.getOrCreate(newChildId, ageGroup);
+            childProfileStore.updateName(newChildId, role);
+            activeSpeaker.put(sessionId, new String[]{newChildId, role});
+            return ChatResponse.builder()
+                    .reply("好的" + role + "！你想学什么呀？")
+                    .emotion("happy").modelSource("system").build();
+        }
+
+        // 用上次活跃的说话人
+        var lastSpeaker = activeSpeaker.get(sessionId);
+        if (lastSpeaker != null && childId == null) {
+            childId = lastSpeaker[0];
+            if (childName == null) childName = lastSpeaker[1];
+        }
 
         // ─── 1. 名字提取 + 跨会话关联 ───
         if (childName == null || childName.isBlank()) {
@@ -75,7 +103,6 @@ public class ChatService {
         }
 
         // 如果有名字，查找是否已有同名档案；如有则复用其 childId
-        String childId = request.getChildId();
         if (childId == null || childId.isBlank()) {
             if (childName != null) {
                 var existing = childProfileStore.findByName(childName);
@@ -203,12 +230,12 @@ public class ChatService {
                 .filter(r -> "user".equals(r.getRole()))
                 .count();
 
-        return String.format("""
-                【重要指令】
-                孩子的名字是%s。当孩子问"昨天学了什么""之前学过什么"等关于历史的问题时，
-                直接根据你记忆中的对话内容回答即可。
-                今天孩子已经发了%d条消息。
-                """, name, learnedCount);
+        return String.format(
+                "【重要指令】\n"
+                + "孩子的名字是%s。当孩子问\"昨天学了什么\"\"之前学过什么\"等关于历史的问题时，\n"
+                + "直接根据你记忆中的对话内容回答即可。\n"
+                + "今天孩子已经发了%d条消息。",
+                name, learnedCount);
     }
 
     /** 从对话中提取孩子的偏好信息 */

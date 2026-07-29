@@ -1,10 +1,12 @@
 package com.bot.aibot.service.tool;
 
-import com.bot.aibot.service.knowledge.VaultKnowledgeLoader;
+import com.bot.aibot.service.knowledge.EmbeddingService;
+import com.bot.aibot.service.knowledge.VectorStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,13 +14,16 @@ import java.util.stream.Collectors;
 
 /**
  * 查询知识库 MCP 工具 — LLM 可调用此工具查找知识
+ * <p>
+ * 向量搜索为主（语义匹配），嵌入失败时降级为关键词匹配。
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class QueryKnowledgeTool implements ChatTool {
 
-    private final VaultKnowledgeLoader vaultLoader;
+    private final EmbeddingService embeddingService;
+    private final VectorStore vectorStore;
 
     @Override public String getName() { return "query_knowledge"; }
 
@@ -45,18 +50,14 @@ public class QueryKnowledgeTool implements ChatTool {
         try {
             String keyword = getString(arguments, "keyword", "").toLowerCase();
             String ageGroup = getString(arguments, "ageGroup", "5-7");
-            int ageMin = "2-4".equals(ageGroup) ? 2 : 5;
-            int ageMax = "2-4".equals(ageGroup) ? 4 : 7;
 
-            var results = vaultLoader.getAll().stream()
-                    .filter(e -> e.getAgeMin() <= ageMax && e.getAgeMax() >= ageMin)
-                    .filter(e -> {
-                        String text = (e.getCombinedContent() + e.getContentZh() +
-                                String.join(" ", e.getTags())).toLowerCase();
-                        return text.contains(keyword);
-                    })
-                    .limit(3)
-                    .collect(Collectors.toList());
+            // ─── 方案1: 向量搜索（语义匹配，效果最好） ───
+            var results = vectorSearch(keyword, ageGroup);
+
+            // ─── 方案2: 向量失败 → 关键词降级 ───
+            if (results.isEmpty()) {
+                results = keywordSearch(keyword, ageGroup);
+            }
 
             if (results.isEmpty()) {
                 return ToolResult.builder().success(true)
@@ -70,8 +71,58 @@ public class QueryKnowledgeTool implements ChatTool {
             return ToolResult.builder().success(true).message(sb.toString()).build();
 
         } catch (Exception e) {
+            log.warn("query_knowledge failed: {}", e.getMessage());
             return ToolResult.builder().success(false).message("查询失败：" + e.getMessage()).build();
         }
+    }
+
+    /** 向量搜索（语义匹配） */
+    private List<com.bot.aibot.model.KnowledgeEntry> vectorSearch(String query, String ageGroup) {
+        try {
+            float[] queryVec = embeddingService.embed(query);
+            return vectorStore.search(queryVec, 3, ageGroup).stream()
+                    .map(VectorStore.ScoredResult::getEntry)
+                    .filter(e -> e.getCombinedContent() != null)
+                    .collect(Collectors.toList());
+        } catch (Exception e) {
+            log.debug("Vector search failed, fallback to keyword: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    /** 关键词降级搜索（分词匹配） */
+    private List<com.bot.aibot.model.KnowledgeEntry> keywordSearch(String keyword, String ageGroup) {
+        int ageMin = "2-4".equals(ageGroup) ? 2 : 5;
+        int ageMax = "2-4".equals(ageGroup) ? 4 : 7;
+        String[] keywords = keyword.split("\\s+");
+
+        // 精确分词匹配：每个词都要出现
+        var exact = vectorStore.getAllEntries().stream()
+                .filter(e -> e.getAgeMin() <= ageMax && e.getAgeMax() >= ageMin)
+                .filter(e -> {
+                    String text = (e.getCombinedContent() + e.getContentZh() +
+                            String.join(" ", e.getTags())).toLowerCase();
+                    for (var kw : keywords) {
+                        if (!text.contains(kw)) return false;
+                    }
+                    return true;
+                })
+                .limit(3)
+                .collect(Collectors.toList());
+
+        if (!exact.isEmpty()) return exact;
+
+        // 松匹配：过半关键词出现就算
+        return vectorStore.getAllEntries().stream()
+                .filter(e -> e.getAgeMin() <= ageMax && e.getAgeMax() >= ageMin)
+                .filter(e -> {
+                    String text = (e.getCombinedContent() + e.getContentZh() +
+                            String.join(" ", e.getTags())).toLowerCase();
+                    long count = Arrays.stream(keywords).filter(text::contains).count();
+                    return count >= Math.max(1, keywords.length / 2);
+                })
+                .limit(3)
+                .collect(Collectors.toList());
     }
 
     private String getString(Map<String, Object> m, String key, String def) {

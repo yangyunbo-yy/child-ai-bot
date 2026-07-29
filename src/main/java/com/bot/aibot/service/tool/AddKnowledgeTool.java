@@ -1,6 +1,7 @@
 package com.bot.aibot.service.tool;
 
 import com.bot.aibot.model.KnowledgeEntry;
+import com.bot.aibot.service.knowledge.ContentManager;
 import com.bot.aibot.service.knowledge.VaultKnowledgeLoader;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,7 @@ import java.util.*;
 public class AddKnowledgeTool implements ChatTool {
 
     private final VaultKnowledgeLoader vaultLoader;
+    private final ContentManager contentManager;
 
     @Override public String getName() { return "add_knowledge"; }
 
@@ -65,14 +67,18 @@ public class AddKnowledgeTool implements ChatTool {
                     .difficulty("AUTO")
                     .contentZh(contentZh).contentEn(contentEn)
                     .tags(tags)
-                    .combinedContent("【" + subTopic + "】" + contentZh.substring(0, Math.min(20, contentZh.length())) + " " + contentEn.substring(0, Math.min(20, contentEn.length())))
+                    .combinedContent("【" + subTopic + "】" +
+                            contentZh.substring(0, Math.min(200, contentZh.length())) + " " +
+                            contentEn.substring(0, Math.min(100, contentEn.length())))
                     .build();
 
+            // 同时写入 vault 文件和向量库（内存/Redis）
             vaultLoader.addKnowledge(entry);
+            contentManager.addEntry(entry);
             log.info("Knowledge added via MCP: topic={} subTopic={}", topic, subTopic);
 
             return ToolResult.builder().success(true)
-                    .message("知识已添加到 Obsidian Vault: " + subTopic + " - " + contentZh.substring(0, Math.min(30, contentZh.length())))
+                    .message("知识已添加到知识库: " + subTopic + " - " + contentZh.substring(0, Math.min(30, contentZh.length())))
                     .build();
 
         } catch (Exception e) {

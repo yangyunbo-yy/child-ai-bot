@@ -6,14 +6,16 @@ services:
     build: .
     ports:
       - "8080:8080"
+    env_file:
+      - .env
     environment:
       - SPRING_PROFILES_ACTIVE=dev
       - REDIS_HOST=redis
       - OLLAMA_URL=http://ollama:11434
       - ASR_URL=http://whisper-server:8000
       - TTS_URL=http://piper-server:8000
-      - LLM_STRATEGY=ollama_only
-      - LLM_OLLAMA_MODEL=qwen2.5:7b
+      - LLM_STRATEGY=deepseek_first
+      - LLM_OLLAMA_MODEL=qwen2.5:1.5b
     depends_on:
       redis:
         condition: service_started

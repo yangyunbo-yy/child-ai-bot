@@ -107,7 +107,9 @@ public class VaultKnowledgeLoader {
                     .exampleSentence(example)
                     .contentZh(body)
                     .contentEn("")
-                    .combinedContent("【" + subTopic + "】" + linkText + " " + body.split("\n")[0])
+                    .combinedContent("【" + subTopic + "】" + linkText + " " +
+                            // 取前 300 字作为 embedding 内容（含多段标题和正文）
+                            body.substring(0, Math.min(300, body.length())).replaceAll("\\*\\*|#|\\n", " "))
                     .build();
             entries.add(entry);
 

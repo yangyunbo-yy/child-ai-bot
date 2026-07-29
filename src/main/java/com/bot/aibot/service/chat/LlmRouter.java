@@ -80,7 +80,9 @@ public class LlmRouter {
         }
 
         var body = new LinkedHashMap<String, Object>();
-        body.put("model", llmConfig.getDeepseekModel());
+        String model = llmConfig.getDeepseekModel();
+        log.info("DeepSeek using model: {}", model);
+        body.put("model", model);
         body.put("messages", messages);
         body.put("stream", false);
         body.put("temperature", 0.0);
@@ -122,7 +124,7 @@ public class LlmRouter {
                 Map<String, Object> toolMsg = new LinkedHashMap<>();
                 toolMsg.put("role", "tool");
                 toolMsg.put("tool_call_id", toolCallId);
-                toolMsg.put("content", result.getMessage());
+                toolMsg.put("content", truncateToolResult(result.getMessage()));
                 messages.add(toolMsg);
             }
 
@@ -132,6 +134,18 @@ public class LlmRouter {
         String content = (String) message.get("content");
         log.info("DeepSeek response: '{}'", truncate(content, 60));
         return content;
+    }
+
+    /**
+     * 截断工具结果 — 参考 HiKid 策略，单次工具结果不超过 1500 字符
+     */
+    private String truncateToolResult(String result) {
+        if (result == null) return "";
+        if (result.length() <= 1500) return result;
+        // 保留开头 800 字 + 结尾 600 字，中间省略
+        return result.substring(0, 800) + "\n...(省略" +
+                (result.length() - 1400) + "字)...\n" +
+                result.substring(result.length() - 600);
     }
 
     private String truncate(String s, int max) {
@@ -197,11 +211,7 @@ public class LlmRouter {
                     + " - 根据孩子的性格和喜好来调整你的语气和教学内容。"));
         }
 
-        // 截断 system prompt
-        String trimmed = systemPrompt.length() > 1500
-                ? systemPrompt.substring(0, 1500) + "\n...（以下省略）"
-                : systemPrompt;
-        messages.add(Map.of("role", "system", "content", trimmed));
+        messages.add(Map.of("role", "system", "content", systemPrompt));
 
         // 最近对话摘要
         if (history.size() >= 2) {

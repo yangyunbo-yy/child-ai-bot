@@ -5,71 +5,64 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
 
 /**
- * 知识内容管理 — 增删改查（不依赖嵌入模型）
+ * 知识内容管理 — 向量化存储 + CRUD
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ContentManager {
 
-    private final InMemoryVectorStore vectorStore;
+    private final VectorStore vectorStore;
+    private final EmbeddingService embeddingService;
 
-    /**
-     * 添加单条知识
-     */
     public KnowledgeEntry addEntry(KnowledgeEntry entry) {
         if (entry.getId() == null || entry.getId().isBlank()) {
             entry.setId(UUID.randomUUID().toString());
         }
-        vectorStore.store(entry);
+        try {
+            float[] vec = embeddingService.embed(entry.getCombinedContent());
+            vectorStore.store(entry, vec);
+        } catch (Exception e) {
+            log.debug("Embedding unavailable (OK), using keyword match: {}", e.getMessage());
+            vectorStore.store(entry);
+        }
         log.info("Added knowledge: id={} topic={}", entry.getId(), entry.getTopic());
         return entry;
     }
 
-    /**
-     * 批量添加
-     */
     public List<KnowledgeEntry> addEntries(List<KnowledgeEntry> entries) {
         entries.forEach(e -> {
-            if (e.getId() == null || e.getId().isBlank()) {
-                e.setId(UUID.randomUUID().toString());
-            }
+            if (e.getId() == null || e.getId().isBlank()) e.setId(UUID.randomUUID().toString());
         });
-        vectorStore.storeAll(entries);
-        log.info("Batch added {} knowledge entries", entries.size());
+        try {
+            var texts = entries.stream().map(KnowledgeEntry::getCombinedContent).toList();
+            var embeddings = embeddingService.embedBatch(texts);
+            vectorStore.storeAll(entries, embeddings);
+            log.info("Batch added {} entries with vectors", entries.size());
+        } catch (Exception e) {
+            log.debug("Batch embedding unavailable (OK), using keyword match: {}", e.getMessage());
+            vectorStore.storeAll(entries);
+        }
         return entries;
     }
 
-    /**
-     * 删除
-     */
     public boolean deleteEntry(String entryId) {
         vectorStore.delete(entryId);
         return true;
     }
 
-    /**
-     * 获取所有
-     */
     public List<KnowledgeEntry> getAllEntries() {
         return vectorStore.getAllEntries();
     }
 
-    /**
-     * 按 ID 获取
-     */
     public Optional<KnowledgeEntry> getEntry(String entryId) {
         return vectorStore.getEntry(entryId);
     }
 
-    /**
-     * 按关键词搜索（文本过滤）
-     */
     public List<KnowledgeEntry> searchByKeyword(String keyword, String topic, String ageGroup) {
         final int ageLow, ageHigh;
         if ("2-4".equals(ageGroup)) { ageLow = 2; ageHigh = 4; }
@@ -86,10 +79,5 @@ public class ContentManager {
                 .toList();
     }
 
-    /**
-     * 总数
-     */
-    public int count() {
-        return vectorStore.size();
-    }
+    public int count() { return vectorStore.size(); }
 }
